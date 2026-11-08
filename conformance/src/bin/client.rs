@@ -14,7 +14,10 @@ use rmcp::{
         auth::{
             AuthorizationCallback, AuthorizationRequest, ClientCredentialsConfig,
             InMemoryCredentialStore, JwtSigningAlgorithm, OAuthState, default_oauth_http_client,
-            enterprise::{EmaAuthorizationServer, EmaClientAuthentication, EmaExchangeRequest},
+            enterprise::{
+                EmaAuthorizationServer, EmaClientAuthentication, EmaExchangeRequest,
+                JwtBearerGrantRequest,
+            },
         },
         streamable_http_client::StreamableHttpClientTransportConfig,
     },
@@ -53,6 +56,8 @@ struct ConformanceContext {
     idp_id_token: Option<String>,
     #[serde(default)]
     idp_refresh_token: Option<String>,
+    #[serde(default)]
+    valid_jwt: Option<String>,
     #[serde(default)]
     idp_issuer: Option<String>,
     #[serde(default)]
@@ -867,6 +872,38 @@ async fn run_ema_client(
     Ok(())
 }
 
+/// Exercise the same one-shot externally issued JWT grant available to production clients.
+async fn run_wif_client(server_url: &str, ctx: &ConformanceContext) -> anyhow::Result<()> {
+    let manager = AuthorizationManager::new(server_url).await?;
+    let metadata = manager.resolve_metadata().await?.metadata;
+    let server = EmaAuthorizationServer::new(
+        metadata
+            .issuer
+            .context("Missing authorization server issuer")?,
+        metadata.token_endpoint,
+        ctx.client_id.as_deref().context("Missing client_id")?,
+    );
+    let http = default_oauth_http_client()?;
+    let token = JwtBearerGrantRequest::new(
+        server,
+        server_url,
+        ctx.valid_jwt.as_deref().context("Missing valid_jwt")?,
+    )
+    .with_scopes(manager.select_scopes(None, &[]))
+    .exchange(&http)
+    .await?;
+    let transport = StreamableHttpClientTransport::from_config(
+        StreamableHttpClientTransportConfig::with_uri(server_url)
+            .auth_header(token.access_token.secret()),
+    );
+    let client = BasicClientHandler
+        .serve_with_lifecycle(transport, conformance_lifecycle())
+        .await?;
+    client.list_tools(Default::default()).await?;
+    client.cancel().await?;
+    Ok(())
+}
+
 /// Cross-app access flow (SEP-1046 extension).
 async fn run_cross_app_access_client(
     server_url: &str,
@@ -1258,6 +1295,8 @@ async fn run_scenario(
         "auth/enterprise-managed-authorization-refresh-token" => {
             run_ema_client(server_url, ctx, EmaSubject::RefreshToken).await?
         }
+
+        "auth/wif-jwt-bearer" => run_wif_client(server_url, ctx).await?,
 
         // Auth - cross-app access
         "auth/cross-app-access-complete-flow" => {
