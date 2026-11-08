@@ -22,4 +22,3 @@ client:
   # Informational OAuth extension scenarios.
   - auth/dpop
   - auth/dpop-nonce
-  - auth/wif-jwt-bearer
