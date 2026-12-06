@@ -1138,10 +1138,24 @@ fn parse_origin_value(value: &str) -> Option<NormalizedOrigin> {
     let uri = http::Uri::try_from(value).ok()?;
     let scheme = uri.scheme_str()?.to_ascii_lowercase();
     let authority = uri.authority()?;
+    // `Authority::port_u16` reports an out-of-range port such as `:65536` as
+    // absent, which would then compare equal to the scheme default. Parse the
+    // serialized port ourselves; only an empty port (`host:`) means the default.
+    let port = match authority
+        .as_str()
+        .strip_prefix(authority.host())
+        .and_then(|rest| rest.strip_prefix(':'))
+    {
+        None | Some("") => None,
+        Some(digits) if digits.bytes().all(|byte| byte.is_ascii_digit()) => {
+            Some(digits.parse::<u16>().ok()?)
+        }
+        Some(_) => return None,
+    };
     Some(NormalizedOrigin::Tuple {
         scheme,
         host: normalize_host(authority.host()),
-        port: authority.port_u16(),
+        port,
     })
 }
 

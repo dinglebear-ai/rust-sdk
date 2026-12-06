@@ -1475,6 +1475,23 @@ mod origin_validation {
     }
 
     #[tokio::test]
+    async fn unparseable_origin_port_is_not_the_default_port() {
+        for (allowed, presented) in [
+            ("https://client.example", "https://client.example:65536"),
+            ("https://client.example:443", "https://client.example:65979"),
+            ("https://client.example:443", "https://client.example:+443"),
+        ] {
+            let service = service_with_allowed_origins(&[allowed]);
+            let response = service.handle(init_request(Some(presented))).await;
+            assert_eq!(
+                response.status(),
+                http::StatusCode::FORBIDDEN,
+                "{allowed} <- {presented}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn default_origin_ports_are_equivalent() {
         for (allowed, presented) in [
             ("http://localhost", "http://localhost:80"),
