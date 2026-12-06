@@ -1331,6 +1331,25 @@ async fn workload_jwt_validates_before_sending_and_checks_token_binding() {
 }
 
 #[tokio::test]
+async fn workload_jwt_token_scope_may_not_exceed_requested_scope() {
+    // Unlike EMA, an unattended workload grant has no user consent to widen.
+    let http = MockHttp::new(
+        200,
+        json!({"access_token":"token","token_type":"Bearer","scope":"files.read admin"}),
+    );
+    let error = JwtBearerGrantRequest::new(
+        EmaAuthorizationServer::new(AS, AS_TOKEN, "workload"),
+        RESOURCE,
+        "assertion",
+    )
+    .with_scopes(["files.read"])
+    .exchange(&http)
+    .await
+    .unwrap_err();
+    assert!(matches!(error, EmaError::InvalidResponse { .. }));
+}
+
+#[tokio::test]
 async fn workload_jwt_empty_identity_and_invalid_scopes_do_not_dispatch() {
     for (client, assertion, scopes) in [
         ("", "assertion", vec![]),

@@ -477,8 +477,23 @@ impl JwtBearerGrantRequest {
             unix_time,
         )
         .await?;
-        token.validate(&self.resource, self.scopes.into_iter().collect())
+        // A workload assertion carries no user consent, so the token may never
+        // exceed the scopes this unattended client requested.
+        token.validate_scoped(
+            &self.resource,
+            self.scopes.into_iter().collect(),
+            ScopePolicy::RequestedOnly,
+        )
     }
+}
+
+/// How a resource token's `scope` may relate to the scopes that were authorized.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScopePolicy {
+    /// EMA: the resource AS has the final say (it may grant more than the ID-JAG).
+    AllowAuthorizationServerGrant,
+    /// Workload JWT bearer: never accept more than was requested.
+    RequestedOnly,
 }
 
 /// A resource-bound bearer with secret-safe diagnostics and its optional lifetime.
@@ -854,6 +869,19 @@ impl ResourceTokenResponse {
         resource: &str,
         granted: HashSet<String>,
     ) -> Result<EmaAccessToken, EmaError> {
+        self.validate_scoped(
+            resource,
+            granted,
+            ScopePolicy::AllowAuthorizationServerGrant,
+        )
+    }
+
+    fn validate_scoped(
+        self,
+        resource: &str,
+        granted: HashSet<String>,
+        policy: ScopePolicy,
+    ) -> Result<EmaAccessToken, EmaError> {
         let invalid = |message| EmaError::InvalidResponse {
             stage: EmaExchangeStage::ResourceAuthorizationServer,
             message,
@@ -889,6 +917,9 @@ impl ResourceTokenResponse {
             // Count only; scope values are never logged.
             let added = scopes.iter().filter(|s| !granted.contains(**s)).count();
             if added > 0 {
+                if policy == ScopePolicy::RequestedOnly {
+                    return Err(invalid("access token scope exceeds authorized scope"));
+                }
                 tracing::debug!(added, "resource AS granted scopes beyond the ID-JAG");
             }
             scopes.into_iter().map(str::to_owned).collect()
