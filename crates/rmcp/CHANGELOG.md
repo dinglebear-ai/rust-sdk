@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fork compatibility (dinglebear-ai, rebased on rmcp-v3.12.1)
+
+Only the patches Labby still needs on top of stock 3.12.1:
+
+- Keep JWT client-credential exchange futures `Send`.
+- Reject duplicate or malformed `Origin` headers; a portless allowlist entry matches only the scheme default port (`:*` keeps wildcard ports).
+- Let an `SseRetryPolicy` see and decline the server `retry:` hint (`retry_with_server_hint`).
+- Workload JWT bearer grants (`enterprise::JwtBearerGrantRequest`) and conformance-client coverage for them.
+- Keep every repeated `WWW-Authenticate` field when classifying auth challenges.
+
+Dropped from the 3.9.0 fork because upstream now covers them: Unix-socket JSON budgets (`StreamableHttpClientTransportConfig::max_json_response_size`), the `events` capability field (`ServerCapabilities::extra`), and DPoP (unused by Labby).
+
 ## [3.12.1](https://github.com/modelcontextprotocol/rust-sdk/compare/rmcp-v3.12.0...rmcp-v3.12.1) - 2026-12-02
 
 ### Fixed
