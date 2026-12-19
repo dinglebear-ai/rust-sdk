@@ -773,8 +773,15 @@ impl Subscription {
             | ServerNotification::CancelledNotification(_)
             | ServerNotification::ProgressNotification(_)
             | ServerNotification::LoggingMessageNotification(_)
-            | ServerNotification::TaskStatusNotification(_)
-            | ServerNotification::CustomNotification(_) => false,
+            | ServerNotification::TaskStatusNotification(_) => false,
+            // The SDK cannot tell which extension field a custom notification
+            // belongs to, so it accepts one only when the server acknowledged
+            // at least one extension field; the extension checks the rest.
+            ServerNotification::CustomNotification(_) => self
+                .acknowledged
+                .extensions
+                .keys()
+                .any(|key| self.acknowledged.extension_enabled(key)),
         }
     }
 

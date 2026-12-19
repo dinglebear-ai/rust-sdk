@@ -17,9 +17,9 @@ use std::{
 use rmcp::{
     ClientHandler, ClientServiceExt, ServerHandler, ServiceExt,
     model::{
-        ClientNotification, ClientRequest, DiscoverResult, GetMeta, Implementation,
-        NotificationMetaObject, PromptListChangedNotification, ProtocolVersion, ServerCapabilities,
-        ServerConfig, ServerNotification, ServerResult, SubscriptionFilter,
+        ClientNotification, ClientRequest, CustomNotification, DiscoverResult, GetMeta,
+        Implementation, NotificationMetaObject, PromptListChangedNotification, ProtocolVersion,
+        ServerCapabilities, ServerConfig, ServerNotification, ServerResult, SubscriptionFilter,
         SubscriptionsAcknowledgedNotification, SubscriptionsAcknowledgedNotificationParams,
         SubscriptionsListenResult,
     },
@@ -723,5 +723,98 @@ async fn transport_close_without_final_result_is_abrupt() -> anyhow::Result<()> 
             .is_none()
     );
     assert!(matches!(subscription.end(), Some(SubscriptionEnd::Abrupt)));
+    Ok(())
+}
+
+struct ExtensionFilterServer;
+
+impl ServerHandler for ExtensionFilterServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_tool_list_changed()
+                .build(),
+        )
+    }
+
+    fn accepted_subscription_filter(
+        &self,
+        requested: &SubscriptionFilter,
+    ) -> Option<SubscriptionFilter> {
+        let mut accepted = requested.supported_by(&self.get_info().capabilities);
+        accepted
+            .extensions
+            .retain(|key, _| key == "eventsListChanged");
+        Some(accepted)
+    }
+
+    async fn listen(&self, context: SubscriptionContext) -> Result<(), rmcp::ErrorData> {
+        assert!(matches!(
+            context
+                .sink()
+                .send_extension(
+                    "otherListChanged",
+                    CustomNotification::new("notifications/other/list_changed", None),
+                )
+                .await,
+            Err(SubscriptionSendError::NotificationNotAccepted(_))
+        ));
+        assert!(matches!(
+            context
+                .sink()
+                .send_extension(
+                    "eventsListChanged",
+                    CustomNotification::new("notifications/tools/list_changed", None),
+                )
+                .await,
+            Err(SubscriptionSendError::UnsupportedNotification(_))
+        ));
+        context
+            .sink()
+            .send_extension(
+                "eventsListChanged",
+                CustomNotification::new("notifications/events/list_changed", None),
+            )
+            .await
+            .expect("accepted extension notification");
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn listen_delivers_extension_notifications_for_accepted_fields() -> anyhow::Result<()> {
+    let client = modern_client(ExtensionFilterServer).await?;
+    let mut subscription = client
+        .listen(
+            SubscriptionFilter::builder()
+                .extension("eventsListChanged")
+                .extension("otherListChanged")
+                .build(),
+        )
+        .await?;
+    assert_eq!(
+        subscription.acknowledged(),
+        &SubscriptionFilter::builder()
+            .extension("eventsListChanged")
+            .build()
+    );
+    let notification = tokio::time::timeout(Duration::from_secs(5), subscription.next())
+        .await??
+        .expect("extension notification");
+    let ServerNotification::CustomNotification(custom) = &notification else {
+        panic!("expected a custom notification, got {notification:?}");
+    };
+    assert_eq!(custom.method, "notifications/events/list_changed");
+    assert_eq!(
+        notification.get_meta().subscription_id(),
+        Some(subscription.id().clone())
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), subscription.next())
+            .await??
+            .is_none()
+    );
+    client.cancel().await?;
     Ok(())
 }

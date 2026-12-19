@@ -15,14 +15,14 @@ use crate::{
     model::{
         CancelledNotification, CancelledNotificationParam, ClientJsonRpcMessage,
         ClientNotification, ClientRequest, ClientResult, CreateMessageRequest,
-        CreateMessageRequestParams, CreateMessageResult, EmptyResult, ErrorData,
-        InitializeRequestParams, ListRootsRequest, ListRootsResult, LoggingMessageNotification,
-        LoggingMessageNotificationParam, ProgressNotification, ProgressNotificationParam,
-        PromptListChangedNotification, ProtocolVersion, ResourceListChangedNotification,
-        ResourceUpdatedNotification, ResourceUpdatedNotificationParam, ServerConfig,
-        ServerNotification, ServerRequest, ServerResult, SubscriptionFilter,
-        SubscriptionsAcknowledgedNotification, SubscriptionsAcknowledgedNotificationParams,
-        ToolListChangedNotification,
+        CreateMessageRequestParams, CreateMessageResult, CustomNotification, EmptyResult,
+        ErrorData, InitializeRequestParams, ListRootsRequest, ListRootsResult,
+        LoggingMessageNotification, LoggingMessageNotificationParam, ProgressNotification,
+        ProgressNotificationParam, PromptListChangedNotification, ProtocolVersion,
+        ResourceListChangedNotification, ResourceUpdatedNotification,
+        ResourceUpdatedNotificationParam, ServerConfig, ServerNotification, ServerRequest,
+        ServerResult, SubscriptionFilter, SubscriptionsAcknowledgedNotification,
+        SubscriptionsAcknowledgedNotificationParams, ToolListChangedNotification,
     },
     transport::DynamicTransportError,
 };
@@ -172,6 +172,30 @@ pub enum SubscriptionSendError {
     Service(#[from] ServiceError),
 }
 
+/// Whether `method` belongs to a core MCP notification namespace.
+fn is_core_notification_method(method: &str) -> bool {
+    const CORE: &[&str] = &[
+        "notifications/initialized",
+        "notifications/cancelled",
+        "notifications/progress",
+        "notifications/message",
+        "notifications/roots/",
+        "notifications/tools/",
+        "notifications/prompts/",
+        "notifications/resources/",
+        "notifications/subscriptions/",
+        "notifications/tasks/",
+        "notifications/elicitation/",
+    ];
+    CORE.iter().any(|core| {
+        if core.ends_with('/') {
+            method.starts_with(core)
+        } else {
+            method == *core
+        }
+    })
+}
+
 /// A server-side notification sink scoped to one `subscriptions/listen` request.
 ///
 /// The sink applies the accepted filter and adds the subscription request ID to
@@ -207,6 +231,46 @@ impl SubscriptionSink {
     /// Return the filter accepted for this subscription.
     pub fn accepted(&self) -> &SubscriptionFilter {
         self.accepted.as_ref()
+    }
+
+    /// Send an extension's notification that the client opted in to through
+    /// the extension filter field `filter_key`, with subscription metadata
+    /// attached.
+    ///
+    /// The extension decides which notification belongs to which field; the
+    /// sink only checks that `filter_key` was accepted and that the method is
+    /// not one of the core methods [`Self::send`] governs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SubscriptionSendError::SubscriptionClosed`] after the request
+    /// ends, [`SubscriptionSendError::NotificationNotAccepted`] when
+    /// `filter_key` was not accepted, [`SubscriptionSendError::UnsupportedNotification`]
+    /// for a core notification method, or a transport error.
+    pub async fn send_extension(
+        &self,
+        filter_key: &str,
+        notification: CustomNotification,
+    ) -> Result<(), SubscriptionSendError> {
+        if self.active.is_cancelled() {
+            return Err(SubscriptionSendError::SubscriptionClosed);
+        }
+        if !self.accepted.extension_enabled(filter_key) {
+            return Err(SubscriptionSendError::NotificationNotAccepted(
+                "extension notification",
+            ));
+        }
+        if is_core_notification_method(&notification.method) {
+            return Err(SubscriptionSendError::UnsupportedNotification(
+                "core notification sent as an extension notification",
+            ));
+        }
+        let mut notification = ServerNotification::CustomNotification(notification);
+        notification
+            .get_meta_mut()
+            .set_subscription_id(self.id.clone());
+        self.peer.send_notification(notification).await?;
+        Ok(())
     }
 
     /// Send an allowed change notification with subscription metadata attached.

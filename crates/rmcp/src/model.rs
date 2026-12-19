@@ -2358,9 +2358,34 @@ pub struct SubscriptionFilter {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schemars", schemars(with = "Vec<String>"))]
     pub resource_subscriptions: Option<Vec<String>>,
+    /// Filter fields added by extensions, such as SEP-3415's
+    /// `eventsListChanged`.
+    ///
+    /// An extension owns the meaning of its field. The SDK only treats a
+    /// field as accepted when both sides set it to `true`, and passes every
+    /// field through [`Self::supported_by`] unchanged, because extension
+    /// capabilities are opaque to it: the handler's
+    /// [`accepted_subscription_filter`](crate::ServerHandler::accepted_subscription_filter)
+    /// decides which ones it honors.
+    #[serde(flatten, default, skip_serializing_if = "JsonObject::is_empty")]
+    pub extensions: JsonObject,
 }
 
 impl SubscriptionFilter {
+    /// Whether the extension filter field `key` is set to `true`.
+    pub fn extension_enabled(&self, key: &str) -> bool {
+        self.extensions.get(key) == Some(&Value::Bool(true))
+    }
+
+    /// The extension fields set to `true` in both `self` and `other`.
+    fn enabled_extensions_in_both(&self, other: &Self) -> JsonObject {
+        self.extensions
+            .keys()
+            .filter(|key| self.extension_enabled(key) && other.extension_enabled(key))
+            .map(|key| (key.clone(), Value::Bool(true)))
+            .collect()
+    }
+
     /// Create an empty filter that opts in to no notifications.
     pub fn new() -> Self {
         Self::default()
@@ -2397,6 +2422,7 @@ impl SubscriptionFilter {
                 && other.resources_list_changed == Some(true))
             .then_some(true),
             resource_subscriptions,
+            extensions: self.enabled_extensions_in_both(other),
         }
     }
 
@@ -2417,7 +2443,11 @@ impl SubscriptionFilter {
                     .is_some_and(|requested| requested.contains(uri))
             })
         });
-        booleans_are_subset && resources_are_subset
+        let extensions_are_subset = self
+            .extensions
+            .keys()
+            .all(|key| !self.extension_enabled(key) || other.extension_enabled(key));
+        booleans_are_subset && resources_are_subset && extensions_are_subset
     }
 
     /// Return the requested notification types advertised by server capabilities.
@@ -2447,6 +2477,7 @@ impl SubscriptionFilter {
                 .is_some_and(|resources| resources.subscribe == Some(true))
                 .then(|| self.resource_subscriptions.clone())
                 .flatten(),
+            extensions: self.enabled_extensions_in_both(self),
         }
     }
 }
@@ -2492,6 +2523,12 @@ impl SubscriptionFilterBuilder {
             .resource_subscriptions
             .get_or_insert_default()
             .push(uri.into());
+        self
+    }
+
+    /// Opt in to an extension's filter field, such as `eventsListChanged`.
+    pub fn extension(mut self, key: impl Into<String>) -> Self {
+        self.filter.extensions.insert(key.into(), Value::Bool(true));
         self
     }
 
