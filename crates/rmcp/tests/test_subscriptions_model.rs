@@ -252,3 +252,32 @@ fn subscription_schemas_mark_only_draft_required_fields_as_required() {
     );
     assert_eq!(result_schema["required"], json!(["resultType", "_meta"]));
 }
+
+#[test]
+fn subscription_filter_carries_extension_fields() {
+    let requested: SubscriptionFilter = serde_json::from_value(json!({
+        "toolsListChanged": true,
+        "eventsListChanged": true,
+        "otherListChanged": true,
+    }))
+    .expect("deserialize filter");
+    assert!(requested.extension_enabled("eventsListChanged"));
+    assert!(!requested.extension_enabled("missing"));
+
+    let candidate = SubscriptionFilter::builder()
+        .tools_list_changed()
+        .extension("eventsListChanged")
+        .build();
+    let accepted = requested.intersection(&candidate);
+    assert_eq!(
+        serde_json::to_value(&accepted).expect("serialize filter"),
+        json!({ "toolsListChanged": true, "eventsListChanged": true })
+    );
+    assert!(accepted.is_subset_of(&requested));
+    assert!(!requested.is_subset_of(&accepted));
+
+    let unset: SubscriptionFilter =
+        serde_json::from_value(json!({ "eventsListChanged": false })).expect("deserialize");
+    assert!(unset.intersection(&candidate).extensions.is_empty());
+    assert!(unset.is_subset_of(&SubscriptionFilter::new()));
+}
