@@ -309,7 +309,8 @@
             }
           ]
         }
-      }
+      },
+      "additionalProperties": true
     },
     "CompleteResult": {
       "type": "object",
@@ -828,7 +829,8 @@
               ]
             },
             "elicitationId": {
-              "type": "string"
+              "type": "string",
+              "default": ""
             },
             "message": {
               "type": "string"
@@ -844,8 +846,7 @@
           "required": [
             "mode",
             "message",
-            "url",
-            "elicitationId"
+            "url"
           ]
         },
         {
@@ -3073,7 +3074,7 @@
       }
     },
     "ResultType": {
-      "description": "Indicates the type of a result object, allowing the client to\ndetermine how to parse the response.\n\nThe spec defines this as an open string (`\"complete\" | \"input_required\" | string`),\nso unknown values are preserved rather than rejected. Servers implementing this\nprotocol version MUST include `resultType` in every result. For backward\ncompatibility, clients MUST treat an absent field as `\"complete\"`.\n\nOrdinary results model the field as `Option<ResultType>`: `None` means the\nfield is absent on the wire. Constructors default to `Some(COMPLETE)`, and\nthe server handler strips the `\"complete\"` discriminator before responding\nto peers that negotiated a protocol version older than `2026-07-28`, so\nlegacy sessions keep their historical wire shape (see\n[`ServerResult::strip_result_type_for_legacy_peer`]).",
+      "description": "Indicates the type of a result object, allowing the client to\ndetermine how to parse the response.\n\nThe spec defines this as an open string (`\"complete\" | \"input_required\" | string`),\nso unknown values are preserved rather than rejected. Servers implementing this\nprotocol version MUST include `resultType` in every result. For backward\ncompatibility, clients MUST treat an absent field as `\"complete\"`.\n\nOrdinary results model the field as `Option<ResultType>`: `None` means the\nfield is absent on the wire. Constructors default to `Some(COMPLETE)`. The\nserver handler fills in a missing value before responding to peers that\nnegotiated `2026-07-28` or later (see\n[`ServerResult::fill_missing_result_type`]), and strips the `\"complete\"`\ndiscriminator before responding to peers on an older version, so legacy\nsessions keep their historical wire shape (see\n[`ServerResult::strip_result_type_for_legacy_peer`]).",
       "type": "string"
     },
     "Role": {
@@ -3340,7 +3341,8 @@
             }
           ]
         }
-      }
+      },
+      "additionalProperties": true
     },
     "ServerResult": {
       "anyOf": [
@@ -3620,7 +3622,8 @@
         "toolsListChanged": {
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": true
     },
     "SubscriptionsAcknowledgedNotificationMethod": {
       "type": "string",

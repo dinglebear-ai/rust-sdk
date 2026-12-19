@@ -3622,7 +3622,8 @@
         "toolsListChanged": {
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": true
     },
     "SubscriptionsAcknowledgedNotificationMethod": {
       "type": "string",

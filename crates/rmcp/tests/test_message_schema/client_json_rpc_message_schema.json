@@ -2342,7 +2342,8 @@
         "toolsListChanged": {
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": true
     },
     "SubscriptionsListenRequestMethod": {
       "type": "string",
