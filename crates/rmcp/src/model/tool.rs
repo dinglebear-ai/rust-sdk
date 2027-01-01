@@ -89,6 +89,12 @@ pub struct ToolAnnotations {
     /// Default: true
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open_world_hint: Option<bool>,
+
+    /// Annotations not modeled above, such as the keys of an extension. They are
+    /// kept as-is and survive a deserialize/serialize round trip. Like every
+    /// annotation, they are only what the server says about itself.
+    #[serde(flatten)]
+    pub extra: JsonObject,
 }
 
 impl ToolAnnotations {
@@ -110,6 +116,7 @@ impl ToolAnnotations {
             destructive_hint,
             idempotent_hint,
             open_world_hint,
+            extra: JsonObject::new(),
         }
     }
 
@@ -145,6 +152,12 @@ impl ToolAnnotations {
             open_world_hint: Some(open_world),
             ..self
         }
+    }
+
+    /// Set an annotation that has no field of its own.
+    pub fn with_extra(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
+        self.extra.insert(key.into(), value.into());
+        self
     }
 
     /// If not set, defaults to true.
