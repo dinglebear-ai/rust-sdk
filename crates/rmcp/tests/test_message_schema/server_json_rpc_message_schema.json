@@ -4085,7 +4085,8 @@
             "null"
           ]
         }
-      }
+      },
+      "additionalProperties": true
     },
     "ToolChoice": {
       "description": "Tool choice configuration (SEP-1577).",

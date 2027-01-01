@@ -1,6 +1,6 @@
 #![allow(clippy::exhaustive_structs)]
 //cargo test --test test_tool_builder_methods --features "client server macros"
-use rmcp::model::{JsonObject, Tool};
+use rmcp::model::{JsonObject, Tool, ToolAnnotations};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -102,4 +102,26 @@ fn test_with_output_schema_option() {
         "Expected composition schema for Option<String>, got: {schema_str}"
     );
     assert!(!schema_str.contains("title"));
+}
+
+#[test]
+fn unmodeled_annotations_survive_a_round_trip() {
+    let wire = serde_json::json!({
+        "readOnlyHint": false,
+        "io.modelcontextprotocol/action-metadata": {"outcome": "irreversible"}
+    });
+    let annotations: ToolAnnotations = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(annotations.read_only_hint, Some(false));
+    assert_eq!(annotations.extra.len(), 1);
+    assert_eq!(serde_json::to_value(&annotations).unwrap(), wire);
+
+    let built = ToolAnnotations::new().read_only(false).with_extra(
+        "io.modelcontextprotocol/action-metadata",
+        serde_json::json!({"outcome": "irreversible"}),
+    );
+    assert_eq!(built, annotations);
+    assert_eq!(
+        serde_json::to_value(ToolAnnotations::new()).unwrap(),
+        serde_json::json!({})
+    );
 }
